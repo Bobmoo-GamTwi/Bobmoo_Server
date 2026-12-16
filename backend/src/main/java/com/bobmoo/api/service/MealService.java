@@ -8,6 +8,7 @@ import com.bobmoo.api.repository.MealRepository;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +27,7 @@ public class MealService {
 
     public MenuResponse findMealsByDate(LocalDate date, String schoolName){
         // 1. DB에서 해당 날짜의 모든 Meal 엔티티를 가져옵니다.
-        List<Meal> mealsFromDb = mealRepository.findByDateAndSchool(date,  schoolName);
+        List<Meal> mealsFromDb = mealRepository.findByDateAndSchoolOrderById(date, schoolName);
 
         // 만약 그날 메뉴가 하나도 없다면, 빈 응답을 보냅니다.
         if (mealsFromDb.isEmpty()) {
@@ -69,11 +70,13 @@ public class MealService {
                             ));
 
                     // 실제 DB에서 가져온 운영 시간 정보로 DTO를 생성합니다.
-                    OperatingHoursDto hours = new OperatingHoursDto(
-                            cafeteria.getBreakfastHours(),
-                            cafeteria.getLunchHours(),
-                            cafeteria.getDinnerHours()
-                    );
+                    // cafeteria 행이 없어도 메뉴는 보여준다. 앱이 null을 파싱하지 못해 빈 문자열을 보낸다.
+                    OperatingHoursDto hours = cafeteria == null
+                            ? new OperatingHoursDto("", "", "")
+                            : new OperatingHoursDto(
+                                    Objects.requireNonNullElse(cafeteria.getBreakfastHours(), ""),
+                                    Objects.requireNonNullElse(cafeteria.getLunchHours(), ""),
+                                    Objects.requireNonNullElse(cafeteria.getDinnerHours(), ""));
 
                     return new CafeteriaDto(cafeteriaName, hours, mealsByTime);
                 })
