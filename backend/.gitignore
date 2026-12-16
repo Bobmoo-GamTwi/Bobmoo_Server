@@ -1,6 +1,7 @@
 #  보안 및 환경 설정
 .env
 .env.local
+application.yml
 application-secret.yml
 application-secret.properties
 src/main/resources/application.properties

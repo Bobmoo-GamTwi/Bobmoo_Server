@@ -4,6 +4,11 @@ from typing import List, Tuple
 from PIL import Image
 from pdf2image import convert_from_path
 
+# 게시판 본문 PNG(약 1230x810)의 표 테두리: x 39~1186, y 61~695 (구분 열 + 7일 = 8등분)
+PNG_MARGINS = dict(left_margin_ratio=0.032, right_margin_ratio=0.032,
+                   top_margin_ratio=0.074, bottom_margin_ratio=0.144)
+
+
 class ImageSplitter:
     def _ensure_dir(self, path: str) -> None:
         if not os.path.isdir(path):
@@ -13,12 +18,8 @@ class ImageSplitter:
         self._ensure_dir(output_dir)
         print(f"🔄 PDF를 이미지로 변환 중... ({pdf_path})")
 
-        # 🚨 여기에 아까 압축 푼 poppler의 'bin' 폴더 경로를 정확히 적어줘!
-        # 주의: 경로 앞에 r 을 꼭 붙여야 해 (Raw String)
-        poppler_dir = r"C:\poppler\Library\bin" # 압축 푼 형태에 따라 C:\poppler\bin 일 수도 있어!
-
-        # poppler_path 파라미터를 추가해서 변환!
-        images = convert_from_path(pdf_path, dpi=300, poppler_path=poppler_dir)
+        # 리눅스는 apt poppler-utils 면 PATH에 잡힌다. 윈도우만 POPPLER_PATH(bin 폴더)를 지정.
+        images = convert_from_path(pdf_path, dpi=300, poppler_path=os.getenv('POPPLER_PATH') or None)
 
         img_path = os.path.join(output_dir, 'full_menu_temp.png')
         images[0].save(img_path, 'PNG')
@@ -28,7 +29,7 @@ class ImageSplitter:
             self,
             input_image_path: str,
             output_dir: str,
-            left_margin_ratio: float = 0.018,
+            left_margin_ratio: float = 0.018,   # 기본값은 PDF 변환본 기준
             right_margin_ratio: float = 0.018,
             top_margin_ratio: float = 0.072,
             bottom_margin_ratio: float = 0.12,
@@ -39,7 +40,7 @@ class ImageSplitter:
         if col_ratios is None:
             col_ratios = [0.125] * 8
 
-        img = Image.open(input_image_path)
+        img = Image.open(input_image_path).convert('RGB')
         width, height = img.size
 
         # 여백 제거

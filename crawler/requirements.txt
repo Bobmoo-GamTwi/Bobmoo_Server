@@ -4,4 +4,5 @@ pymysql
 python-dotenv
 pdf2image
 Pillow
-google-genai
+openai
+pydantic
