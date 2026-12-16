@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 
 @RestController
 @RequestMapping("/api/v1/menu")
@@ -27,7 +28,7 @@ public class MealController {
             @RequestParam("school") String school
     ) {
         // 컨트롤러는 서비스를 호출하고 결과를 반환하는 역할만 합니다.
-        return mealService.findMealsByDate(LocalDate.now(), school);
+        return mealService.findMealsByDate(LocalDate.now(ZoneId.of("Asia/Seoul")), school);
     }
 
     @GetMapping
