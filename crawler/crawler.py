@@ -1,7 +1,12 @@
 import os
+import re
 import requests
 from bs4 import BeautifulSoup
-from datetime import date
+
+SAVE_DIR = './gishiks'
+# 영문판 첨부는 파일명이 "1221 영어.pdf", "0309(영문).pdf" 등으로 제각각이다
+ENGLISH_NAME = re.compile(r'영문|영어|eng', re.I)
+
 
 class DormCrawler:
     def __init__(self):
@@ -11,75 +16,50 @@ class DormCrawler:
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/120.0.0.0 Safari/537.36'
         }
 
-    def download_latest_pdf(self) -> str:
-        save_dir = './gishiks'
-        os.makedirs(save_dir, exist_ok=True)
+    def _get(self, url: str) -> requests.Response:
+        res = requests.get(url, headers=self.headers, timeout=30)
+        res.raise_for_status()
+        return res
 
+    def download_latest_menu(self):
+        """최신 주간 식단을 받아 (주 시작일 'YYYY-MM-DD', 파일 경로, 'png'|'pdf')를 반환한다.
+        본문 PNG가 있으면 PNG, 없을 때만 한글 PDF 첨부를 쓴다. 실패하면 None."""
+        os.makedirs(SAVE_DIR, exist_ok=True)
         try:
-            # 1. 목록 페이지 접속
-            html = requests.get(self.board_url, headers=self.headers).content
-            soup = BeautifulSoup(html, "html.parser")
-            this_week_page = soup.find('a', class_='artclLinkView')
-
-            if not this_week_page:
+            soup = BeautifulSoup(self._get(self.board_url).content, 'html.parser')
+            link = soup.find('a', class_='artclLinkView')
+            if not link:
                 print("🚨 최신 식단글을 찾을 수 없습니다.")
                 return None
 
-            # 2. 상세 페이지 접속
-            article_url = f"{self.base_url}{this_week_page['href']}"
-            detail_html = requests.get(article_url, headers=self.headers).content
-            soup_detail = BeautifulSoup(detail_html, "html.parser")
-
-            # 3. PDF 다운로드
-            # pdf_link_tag = soup_detail.select_one('a[href*="download.do"]')
-            # if not pdf_link_tag:
-            #     print("🚨 첨부된 PDF 파일을 찾을 수 없습니다.")
-            #     return None
-            #
-            # download_url = f"{self.base_url}{pdf_link_tag['href']}"
-            # file_name = f'gishik_{date.today().strftime("%Y-%m-%d")}.pdf'
-            # path_to_save = os.path.join(save_dir, file_name)
-            #
-            # response = requests.get(download_url, headers=self.headers)
-            # with open(path_to_save, 'wb') as file:
-            #     file.write(response.content)
-            #
-            # print(f"✅ PDF 다운로드 완료: {path_to_save}")
-            # return path_to_save
-
-            # 3. PDF 다운로드
-            # select_one 대신 select를 써서 조건에 맞는 모든 a 태그를 가져옴
-            pdf_link_tags = soup_detail.select('a[href*="download.do"]')
-
-            if not pdf_link_tags:
-                print("🚨 첨부된 PDF 파일을 찾을 수 없습니다.")
+            # 제목 "2026.12.21 ~ 2026.12.27" 의 앞 날짜가 주 시작일 (Gemini에게 날짜를 맡기지 않는다)
+            m = re.search(r'(\d{4})\.(\d{2})\.(\d{2})\s*~', link.get_text())
+            if not m:
+                print(f"🚨 제목에서 주간 날짜를 읽지 못했습니다: {link.get_text(strip=True)}")
                 return None
+            week_start = '-'.join(m.groups())
 
-            target_pdf_tag = None
+            detail = BeautifulSoup(self._get(f"{self.base_url}{link['href']}").content, 'html.parser')
 
-            # 🌟 밥무의 팁: 가져온 링크들을 하나씩 검사해서 "(영문)"이 없는 것만 픽!
-            for tag in pdf_link_tags:
-                file_name_text = tag.text.strip() # " 0309(영문).pdf " 같은 문자열
-                if "(영문)" not in file_name_text:
-                    target_pdf_tag = tag
-                    break # 찾았으면 반복문 즉시 종료
+            # shortcut: 본문 PNG 중 첫 번째를 한글판으로 간주(현재 게시글은 한글→영문 순), 순서가 바뀌면 영문판을 받게 됨
+            imgs = [i['src'] for i in detail.find_all('img') if '/CrossEditor/binary/images/' in i.get('src', '')]
+            if imgs:
+                url = imgs[0] if imgs[0].startswith('http') else f"{self.base_url}{imgs[0]}"
+                ext, kind = 'png', 'png'
+            else:
+                tags = [t for t in detail.select('a[href*="download.do"]')
+                        if not ENGLISH_NAME.search(t.get_text())]
+                if not tags:
+                    print("🚨 본문 PNG도, 한글 식단표 PDF도 찾을 수 없습니다.")
+                    return None
+                url = f"{self.base_url}{tags[0]['href']}"
+                ext, kind = 'pdf', 'pdf'
 
-            # 만약 한글 PDF를 끝내 못 찾았다면? 방어 로직!
-            if not target_pdf_tag:
-                print("🚨 한글 식단표 PDF를 찾을 수 없습니다.")
-                return None
-
-            # 찾은 태그의 href로 다운로드 URL 생성
-            download_url = f"{self.base_url}{target_pdf_tag['href']}"
-            file_name = f'gishik_{date.today().strftime("%Y-%m-%d")}.pdf'
-            path_to_save = os.path.join(save_dir, file_name)
-
-            response = requests.get(download_url, headers=self.headers)
-            with open(path_to_save, 'wb') as file:
-                file.write(response.content)
-
-            print(f"✅ PDF 다운로드 완료: {path_to_save}")
-            return path_to_save
+            path = os.path.join(SAVE_DIR, f'gishik_{week_start}.{ext}')
+            with open(path, 'wb') as f:
+                f.write(self._get(url).content)
+            print(f"✅ {kind.upper()} 다운로드 완료: {path}")
+            return week_start, path, kind
 
         except Exception as e:
             print(f"❌ 다운로드 에러: {e}")

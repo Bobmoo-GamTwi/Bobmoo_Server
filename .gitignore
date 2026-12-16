@@ -74,6 +74,7 @@ dist/
 # 환경설정 파일
 .env
 .env.*
+!.env.example
 
 # IDE 설정
 .idea/
